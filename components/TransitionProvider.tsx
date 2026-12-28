@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,14 +34,27 @@ type Pending = {
   scrollY?: number;
 };
 
+/** How the real frame that matches the overlay is treated while the overlay is active. */
+export type SharePhase = "hidden" | "revealed" | null;
+
 type SharedContextValue = {
   registerFrame: (page: PageKey, key: ProductKey, el: HTMLElement | null) => void;
   navigate: (href: string, linkEl?: HTMLElement | null, sharedKey?: ProductKey | null) => void;
   activeKey: ProductKey | null;
+  /** Set only while a shared-element flight is active, for the matching frame. */
+  sharePhase: SharePhase;
   isNavigating: boolean;
 };
 
 const SharedContext = createContext<SharedContextValue | null>(null);
+
+/** Timing of the shared-element flight (seconds) and of the target reveal (ms). */
+const FLIGHT_DURATION = 0.62;
+const REVEAL_DELAY = 250;
+
+// useLayoutEffect on the client (restore scroll before the first paint after Back),
+// useEffect during SSR to keep React quiet.
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export function useSharedTransition() {
   const ctx = useContext(SharedContext);
@@ -84,6 +98,16 @@ function snapshotOf(el: HTMLElement): Snapshot | null {
   };
 }
 
+function isOnScreen(rect: Rect, viewportHeight: number): boolean {
+  return rect.y + rect.height > 8 && rect.y < viewportHeight - 8;
+}
+
+function instantScroll(top: number) {
+  // html has scroll-behavior: smooth, so a plain scrollTo() would animate for a
+  // few hundred ms while we measure the target. "instant" makes it immediate.
+  window.scrollTo({ top, left: 0, behavior: "instant" as ScrollBehavior });
+}
+
 export function TransitionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "/";
   const router = useRouter();
@@ -93,11 +117,16 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
   const snapshots = useRef<Partial<Record<PageKey, Partial<Record<ProductKey, Snapshot>>>>>({});
   const pending = useRef<Pending | null>(null);
   const timer = useRef<number | null>(null);
-  const lastHomeScroll = useRef(0);
+  const revealTimer = useRef<number | null>(null);
+  // Live scroll position while "/" is mounted, and the value frozen at the
+  // moment we leave "/". The frozen one is what Back/Forward and "All work" use.
+  const homeScroll = useRef(0);
+  const savedHomeScroll = useRef(0);
   const prevPath = useRef(pathname);
   const isFirstPath = useRef(true);
 
   const [active, setActive] = useState<{ key: ProductKey; from: Snapshot; to: Rect | null } | null>(null);
+  const [revealed, setRevealed] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
 
   const clearTimer = () => {
@@ -107,10 +136,19 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const clearRevealTimer = () => {
+    if (revealTimer.current !== null) {
+      window.clearTimeout(revealTimer.current);
+      revealTimer.current = null;
+    }
+  };
+
   const armFallback = () => {
     clearTimer();
     timer.current = window.setTimeout(() => {
+      // The destination never registered a frame: drop the overlay quietly.
       pending.current = null;
+      setRevealed(false);
       setActive(null);
     }, 1100);
   };
@@ -122,23 +160,43 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
     const el = frames.current[nextPage]?.[key];
     if (!el) return;
 
-    // Put the window where the target should be visible BEFORE measuring it.
-    // "instant" is essential: html has scroll-behavior: smooth, so a plain
-    // scrollTo(0, 0) would animate for a few hundred ms while we measure the
-    // target far above the viewport. With scroll: false on router.push, this
-    // also stays put afterwards.
+    // Put the window where the target should be BEFORE measuring it. For "/"
+    // this is the remembered scroll position (Back/Forward or "All work").
     const top = nextPage === "home" ? (typeof p.scrollY === "number" ? p.scrollY : 0) : 0;
-    window.scrollTo({ top, left: 0, behavior: "instant" as ScrollBehavior });
+    instantScroll(top);
     const rect = rectOf(el);
     if (!rect) return;
     pending.current = null;
     clearTimer();
+
+    if (!isOnScreen(rect, window.innerHeight)) {
+      // The destination frame is outside the viewport (e.g. "All work" after a
+      // direct load of a product page). Never fly an overlay to an off-screen
+      // target: just drop the overlay and leave the restored page as it is.
+      clearRevealTimer();
+      setRevealed(false);
+      setActive(null);
+      return;
+    }
+
     setActive({ key, from: p.from, to: rect });
+    // The target is a plain, non-animated box at its final position, so the
+    // rect measured above stays valid for the whole flight. Reveal it shortly
+    // before the overlay lands: the last frames show the real frame at opacity
+    // 1 underneath the overlay, so the hand-off has no jump and no fade-in.
+    clearRevealTimer();
+    revealTimer.current = window.setTimeout(() => setRevealed(true), REVEAL_DELAY);
   }, []);
 
   const registerFrame = useCallback(
     (page: PageKey, key: ProductKey, el: HTMLElement | null) => {
-      if (!el) return;
+      if (!el) {
+        const group = frames.current[page];
+        if (group && group[key]) {
+          delete group[key];
+        }
+        return;
+      }
       frames.current[page] = { ...(frames.current[page] || {}), [key]: el };
       const snap = snapshotOf(el);
       if (snap) snapshots.current[page] = { ...(snapshots.current[page] || {}), [key]: snap };
@@ -178,9 +236,11 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
 
       const p: Pending = { key: sharedKey, from, targetPath: path };
       if (path === "/" && snapshots.current.home?.[sharedKey]) {
-        p.scrollY = lastHomeScroll.current;
+        // Going back to the portfolio: return to where the visitor was on "/".
+        p.scrollY = currentPage === "home" ? homeScroll.current : savedHomeScroll.current;
       }
       pending.current = p;
+      setRevealed(false);
       setActive({ key: sharedKey, from, to: null });
       armFallback();
       // tryFinish() positions the window instantly once the target frame exists.
@@ -190,15 +250,22 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
     [pathname, reduce, router],
   );
 
-  // Remember where the visitor was on the home page so "All work" returns there.
+  // Remember where the visitor was on the home page so "All work" and the
+  // browser Back button return there. The live value is only updated by real
+  // scroll events while "/" is mounted; it is frozen into savedHomeScroll when
+  // "/" unmounts. On a history return we deliberately do NOT read window.scrollY
+  // here: the browser may still be at the previous page's position until
+  // tryFinish() restores the saved one.
   useEffect(() => {
     if (pathname !== "/") return;
     const onScroll = () => {
-      lastHomeScroll.current = window.scrollY;
+      homeScroll.current = window.scrollY;
     };
-    onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      savedHomeScroll.current = homeScroll.current;
+    };
   }, [pathname]);
 
   // Keep snapshots fresh while scrolling or resizing.
@@ -224,7 +291,9 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Browser back/forward and any client-side route change that bypassed navigate().
-  useEffect(() => {
+  // Runs as a layout effect so the restored scroll position is applied before the
+  // destination page is painted (no flash of the top of the page).
+  useIsoLayoutEffect(() => {
     const prev = prevPath.current;
     prevPath.current = pathname;
 
@@ -258,25 +327,34 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
 
     const np: Pending = { key, from, targetPath: pathname };
     if (pathname === "/" && snapshots.current.home?.[key]) {
-      np.scrollY = lastHomeScroll.current;
+      np.scrollY = savedHomeScroll.current;
+      // Restore the position right away (before paint); tryFinish() re-applies it.
+      instantScroll(np.scrollY);
     }
     pending.current = np;
+    setRevealed(false);
     setActive({ key, from, to: null });
     armFallback();
     requestAnimationFrame(() => tryFinish(key, pathname));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname]);
+  }, [pathname, isNavigating, reduce, tryFinish]);
 
-  useEffect(() => () => clearTimer(), []);
+  useEffect(
+    () => () => {
+      clearTimer();
+      clearRevealTimer();
+    },
+    [],
+  );
 
   const value = useMemo<SharedContextValue>(
     () => ({
       registerFrame,
       navigate,
       activeKey: active?.key ?? null,
+      sharePhase: active ? (revealed ? "revealed" : "hidden") : null,
       isNavigating,
     }),
-    [registerFrame, navigate, active?.key, isNavigating],
+    [registerFrame, navigate, active, revealed, isNavigating],
   );
 
   return (
@@ -321,11 +399,14 @@ export function TransitionProvider({ children }: { children: ReactNode }) {
                 }
               : {}
           }
-          transition={{ duration: 0.62, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: FLIGHT_DURATION, ease: [0.22, 1, 0.36, 1] }}
           onAnimationComplete={() => {
-            if (pending.current) return;
+            if (pending.current || !active.to) return;
             window.setTimeout(() => {
-              if (!pending.current) setActive(null);
+              if (pending.current) return;
+              clearRevealTimer();
+              setRevealed(false);
+              setActive(null);
             }, 70);
           }}
         >

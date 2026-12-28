@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { motion, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform } from "motion/react";
 import { SmartLink } from "./SmartLink";
 import { SharedFrame } from "./SharedFrame";
+import { useSharedTransition } from "./TransitionProvider";
 import { Reveal } from "./Reveal";
 import { ContactSection } from "./ContactSection";
 import { ArrowDown, ArrowRight, ArrowUpRight } from "./icons";
@@ -170,6 +171,10 @@ function HeroVisual({ hasKeyart }: { hasKeyart: boolean }) {
 function ProductCard({ product, reverse }: { product: "hydra" | "antiphon"; reverse?: boolean }) {
   const p = PRODUCTS[product];
   const reduce = useReducedMotion();
+  const { activeKey } = useSharedTransition();
+  // Never tilt the card while it is the landing target of a shared-element
+  // flight: the overlay is aimed at its measured rectangle and must land on it.
+  const isLandingTarget = activeKey === product;
   const cardRef = useRef<HTMLElement>(null);
   const [fine, setFine] = useState(false);
   const rx = useMotionValue(0);
@@ -195,7 +200,7 @@ function ProductCard({ product, reverse }: { product: "hydra" | "antiphon"; reve
     const y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
     el.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`);
     el.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
-    if (fine && !reduce) {
+    if (fine && !reduce && !isLandingTarget) {
       rx.set((0.5 - y) * 3.2);
       ry.set((x - 0.5) * 3.2);
     }
@@ -204,6 +209,13 @@ function ProductCard({ product, reverse }: { product: "hydra" | "antiphon"; reve
     rx.set(0);
     ry.set(0);
   };
+
+  useEffect(() => {
+    if (isLandingTarget) {
+      rx.set(0);
+      ry.set(0);
+    }
+  }, [isLandingTarget, rx, ry]);
 
   const points =
     product === "hydra"
@@ -384,13 +396,12 @@ export function HomeView({ hasKeyart }: { hasKeyart: boolean }) {
             </p>
           </Reveal>
 
+          {/* The cards are intentionally not wrapped in Reveal: a shared-element
+              flight lands on the card image, so its geometry must never move
+              (no entrance offset). Their hover motion lives in CSS/pointer only. */}
           <div className="product-list">
-            <Reveal>
-              <ProductCard product="hydra" />
-            </Reveal>
-            <Reveal delay={0.05}>
-              <ProductCard product="antiphon" reverse />
-            </Reveal>
+            <ProductCard product="hydra" />
+            <ProductCard product="antiphon" reverse />
           </div>
         </div>
       </section>

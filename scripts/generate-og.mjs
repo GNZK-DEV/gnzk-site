@@ -68,7 +68,14 @@ p { margin: 26px 0 0; max-width: 520px; font-size: 19px; line-height: 1.55; colo
 </div></body></html>`);
 await ogPage.evaluate(() => document.fonts.ready);
 await ogPage.waitForTimeout(150);
-await ogPage.screenshot({ path: path.join(root, "public/og/gnzk-og.png"), type: "png" });
+const ogRaw = await ogPage.screenshot({ type: "png" });
+// A raw 1200x630 PNG of this gradient/noise artwork weighs ~1.1 MB. Palette
+// quantisation keeps the PNG format and the exact look at roughly 330 kB.
+const ogOut = path.join(root, "public/og/gnzk-og.png");
+await sharp(ogRaw)
+  .png({ compressionLevel: 9, effort: 10, palette: true, quality: 80, colours: 256, dither: 0.5 })
+  .toFile(ogOut);
+const ogBytes = (await import("node:fs")).statSync(ogOut).size;
 
 // --- Monogram G icons ------------------------------------------------------
 const iconPage = await browser.newPage({ viewport: { width: 512, height: 512 }, deviceScaleFactor: 1 });
@@ -89,4 +96,4 @@ await sharp(icon512).resize(192, 192).png().toFile(path.join(root, "public/icons
 await sharp(icon512).resize(180, 180).png().toFile(path.join(root, "public/icons/apple-touch-icon.png"));
 
 await browser.close();
-console.log(`Generated public/og/gnzk-og.png (${baseUrl ? "on Designer og-base" : "built-in gradient"}) and public/icons/*.png`);
+console.log(`Generated public/og/gnzk-og.png (${baseUrl ? "on Designer og-base" : "built-in gradient"}, ${Math.round(ogBytes / 1024)} kB) and public/icons/*.png`);

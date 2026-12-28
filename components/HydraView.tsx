@@ -11,13 +11,9 @@ import { HYDRA_CAPABILITIES, LINKS } from "@/lib/content";
 export function HydraView() {
   const reduce = useReducedMotion();
   return (
-    <motion.main
-      id="main"
-      className="view product-view accent-mint"
-      initial={{ opacity: 1, y: reduce ? 0 : 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduce ? 0.01 : 0.45, ease: [0.22, 1, 0.36, 1] }}
-    >
+    // No page-level y offset: it would move the shared-element hero frame
+    // while the overlay is already flying towards its measured rectangle.
+    <main id="main" className="view product-view accent-mint">
       <section className="product-hero" aria-labelledby="hydra-title">
         <div className="product-hero-bg product-hero-bg-mint" aria-hidden="true" />
         <div className="container">
@@ -86,12 +82,10 @@ export function HydraView() {
               </motion.div>
             </div>
 
-            <motion.div
-              className="product-hero-visual product-hero-visual-phone"
-              initial={{ opacity: 0, y: reduce ? 0 : 26, scale: reduce ? 1 : 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: reduce ? 0.01 : 0.8, delay: reduce ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
-            >
+            {/* No entrance transform on the visual: the shared-element overlay
+                lands on this frame's rectangle, so it must be at its final
+                position from the first frame. The copy around it still animates. */}
+            <div className="product-hero-visual product-hero-visual-phone">
               <div className="product-hero-glow product-hero-glow-mint" aria-hidden="true" />
               <div className="hero-phone-ripple hero-phone-ripple-1" aria-hidden="true" />
               <div className="hero-phone-ripple hero-phone-ripple-2" aria-hidden="true" />
@@ -109,7 +103,7 @@ export function HydraView() {
               </SharedFrame>
               <div className="floating-pill floating-pill-a floating-pill-mint-a" aria-hidden="true"><i className="dot mint" />One gateway</div>
               <div className="floating-pill floating-pill-b floating-pill-mint-b" aria-hidden="true"><i className="dot blue" />Local models welcome</div>
-            </motion.div>
+            </div>
           </div>
         </div>
       </section>
@@ -260,6 +254,6 @@ export function HydraView() {
           </Reveal>
         </div>
       </section>
-    </motion.main>
+    </main>
   );
 }

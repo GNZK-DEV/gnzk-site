@@ -19,11 +19,14 @@ export function AntiphonFilm() {
   };
 
   const close = () => {
+    // Unmounting the <video> (started -> false) aborts the download on its own.
+    // Do not call load() here: with the <source> child still attached the browser
+    // would start a brand-new request for the film just as the player closes.
     const v = videoRef.current;
     if (v) {
       v.pause();
       v.removeAttribute("src");
-      v.load();
+      v.querySelectorAll("source").forEach((s) => s.remove());
     }
     setStarted(false);
     setStatus("idle");
@@ -59,7 +62,10 @@ export function AntiphonFilm() {
 
         <div className="film-topbar" aria-hidden="true">
           <span className="film-chip"><i className="dot copper" />Antiphon — film</span>
-          <span className="film-chip film-chip-ghost">Public Preview</span>
+          {/* The right-hand chip is only for the poster. While the film plays the
+              top-right corner belongs to the "Back to poster" button, so the chip
+              is hidden (kept in the DOM for layout stability, not hit-testable). */}
+          <span className={`film-chip film-chip-ghost${started ? " is-hidden" : ""}`} data-testid="film-chip-ghost">Public Preview</span>
         </div>
 
         <AnimatePresence>
@@ -122,11 +128,22 @@ export function AntiphonFilm() {
               </div>
             )}
 
-            <button type="button" className="film-close" onClick={close} aria-label="Close the player and return to the poster" data-testid="film-close">
-              <Close width={16} height={16} />
-              <span>Back to poster</span>
-            </button>
           </motion.div>
+        )}
+
+        {/* Sits directly in .film-frame, above the top bar (z-index), so it is
+            never covered by the chips and is easy to hit on touch screens. */}
+        {started && (
+          <button
+            type="button"
+            className="film-close"
+            onClick={close}
+            aria-label="Close the player and return to the poster"
+            data-testid="film-close"
+          >
+            <Close width={16} height={16} />
+            <span>Back to poster</span>
+          </button>
         )}
       </div>
 

@@ -126,7 +126,7 @@ export const ANTIPHON_CAPABILITIES = [
   {
     icon: "file" as const,
     title: "YAML scenarios",
-    text: "Describe each test case in readable YAML, with reusable libraries and variants that stay easy to review.",
+    text: "Describe each test case in readable YAML, with reusable libraries that stay easy to review.",
   },
   {
     icon: "phone" as const,

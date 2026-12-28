@@ -925,6 +925,13 @@ p {
   transition: none;
 }
 
+/* Destination frame during a shared-element flight: fades in near the end of
+   the flight, so it is already opaque and in its final place at the hand-off. */
+.shared-frame.is-revealing {
+  opacity: 1;
+  transition: opacity 0.18s linear;
+}
+
 .hero-foot {
   display: flex;
   align-items: center;
@@ -1279,9 +1286,16 @@ p {
   will-change: transform;
 }
 
-.product-card:hover .card-phone-frame,
-.product-card:hover .card-shot-frame {
-  transform: scale(1.03) translateY(-4px);
+/* Hover zoom lives on the <img>, not on the frame: the frame is the shared-element
+   landing rectangle and must keep its exact size/position while hovered. */
+.card-phone-frame img,
+.card-shot-frame img {
+  transition: transform 0.55s var(--ease-out);
+}
+
+.product-card:hover .card-phone-frame img,
+.product-card:hover .card-shot-frame img {
+  transform: scale(1.045);
 }
 
 .visual-tag {
@@ -2142,6 +2156,12 @@ p {
   color: var(--muted);
 }
 
+/* While the film plays the top-right chip steps aside for "Back to poster". */
+.film-chip-ghost.is-hidden {
+  visibility: hidden;
+  opacity: 0;
+}
+
 .film-play-layer {
   position: absolute;
   inset: 0;
@@ -2294,16 +2314,19 @@ p {
   line-height: 1.6;
 }
 
+/* Direct child of .film-frame, above .film-topbar (z-index 6) and the video
+   layer (z-index 5): never hidden under the "Public Preview" chip. */
 .film-close {
   position: absolute;
-  top: 14px;
-  right: 14px;
-  z-index: 9;
+  top: 12px;
+  right: 12px;
+  z-index: 12;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 9px 13px;
+  min-height: 44px;
+  padding: 10px 16px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: rgba(11, 10, 8, 0.74);
@@ -2318,9 +2341,24 @@ p {
   transition: background 0.2s, border-color 0.2s;
 }
 
+/* Full rectangular hit area, including the rounded visual corners (the pill
+   shape stays purely visual). */
+.film-close::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
 .film-close:hover {
   background: rgba(241, 232, 214, 0.14);
   border-color: var(--line-strong);
+}
+
+.film-close:focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: 2px;
+  background: rgba(11, 10, 8, 0.9);
+  border-color: var(--copper);
 }
 
 .film-foot {
@@ -3701,19 +3739,18 @@ p {
     line-height: 1.5;
   }
   .film-close {
-    top: 8px;
-    right: 8px;
+    top: 10px;
+    right: 10px;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    gap: 0;
     font-size: 8.5px;
-    padding: 7px 10px;
-    gap: 5px;
-    min-height: 36px;
+    justify-content: center;
   }
   .film-close span {
     display: none;
-  }
-  .film-close {
-    width: 40px;
-    justify-content: center;
   }
   .film-foot {
     margin-top: 16px;
@@ -3937,8 +3974,8 @@ p {
     transform: none;
   }
   .gallery-thumb:hover img,
-  .product-card:hover .card-phone-frame,
-  .product-card:hover .card-shot-frame,
+  .product-card:hover .card-phone-frame img,
+  .product-card:hover .card-shot-frame img,
   .bento-card:hover {
     transform: none;
   }

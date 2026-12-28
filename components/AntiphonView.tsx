@@ -12,13 +12,9 @@ import { ANTIPHON_CAPABILITIES, LINKS } from "@/lib/content";
 export function AntiphonView() {
   const reduce = useReducedMotion();
   return (
-    <motion.main
-      id="main"
-      className="view product-view accent-copper"
-      initial={{ opacity: 1, y: reduce ? 0 : 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduce ? 0.01 : 0.45, ease: [0.22, 1, 0.36, 1] }}
-    >
+    // No page-level y offset: it would move the shared-element hero frame
+    // while the overlay is already flying towards its measured rectangle.
+    <main id="main" className="view product-view accent-copper">
       <section className="product-hero" aria-labelledby="antiphon-title">
         <div className="product-hero-bg" aria-hidden="true" />
         <div className="container">
@@ -87,12 +83,10 @@ export function AntiphonView() {
               </motion.div>
             </div>
 
-            <motion.div
-              className="product-hero-visual"
-              initial={{ opacity: 0, y: reduce ? 0 : 26, scale: reduce ? 1 : 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: reduce ? 0.01 : 0.8, delay: reduce ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
-            >
+            {/* No entrance transform on the visual: the shared-element overlay
+                lands on this frame's rectangle, so it must be at its final
+                position from the first frame. The copy around it still animates. */}
+            <div className="product-hero-visual">
               <div className="product-hero-glow" aria-hidden="true" />
               <SharedFrame page="antiphon" product="antiphon" accent="#E8A05C" className="hero-shot-frame product-hero-frame">
                 <img
@@ -109,7 +103,7 @@ export function AntiphonView() {
               </SharedFrame>
               <div className="floating-pill floating-pill-a" aria-hidden="true"><i className="dot copper" />MO · MT calls</div>
               <div className="floating-pill floating-pill-b" aria-hidden="true"><i className="dot copper" />YAML scenarios</div>
-            </motion.div>
+            </div>
           </div>
         </div>
       </section>
@@ -216,6 +210,6 @@ export function AntiphonView() {
           </Reveal>
         </div>
       </section>
-    </motion.main>
+    </main>
   );
 }

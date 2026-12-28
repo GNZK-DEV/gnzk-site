@@ -13,6 +13,104 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
+type RectLite = { x: number; y: number; w: number; h: number };
+type FlightSample = {
+  t: number;
+  overlay: RectLite | null;
+  target: RectLite | null;
+  /** Cumulative opacity of the target frame (itself and all ancestors). */
+  opacity: number | null;
+  path: string;
+  sy: number;
+};
+type FlightResult = {
+  shown: number;
+  last: FlightSample | null;
+  after: FlightSample | null;
+  settled: FlightSample | null;
+  samples: FlightSample[];
+};
+
+/**
+ * Samples the shared-element overlay and the matching real frame on every
+ * animation frame while `action` (a navigation) runs.
+ */
+async function sampleFlight(page: Page, selector: string, action: () => Promise<void>, ms = 1700): Promise<FlightResult> {
+  const sampling = page.evaluate(
+    async ({ selector, ms }) => {
+      const out: Array<{
+        t: number;
+        overlay: { x: number; y: number; w: number; h: number } | null;
+        target: { x: number; y: number; w: number; h: number } | null;
+        opacity: number | null;
+        path: string;
+        sy: number;
+      }> = [];
+      const t0 = performance.now();
+      const box = (el: Element | null) => {
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return { x: b.x, y: b.y, w: b.width, h: b.height };
+      };
+      while (performance.now() - t0 < ms) {
+        const o = document.querySelector('[data-testid="shared-overlay"]');
+        const t = document.querySelector(selector);
+        let opacity: number | null = null;
+        if (t) {
+          opacity = 1;
+          let n: Element | null = t;
+          while (n && n !== document.body) {
+            opacity *= parseFloat(getComputedStyle(n).opacity);
+            n = n.parentElement;
+          }
+        }
+        out.push({ t: Math.round(performance.now() - t0), overlay: box(o), target: box(t), opacity, path: location.pathname, sy: Math.round(window.scrollY) });
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return out;
+    },
+    { selector, ms },
+  );
+  await page.waitForTimeout(70);
+  await action();
+  const samples = (await sampling) as FlightSample[];
+  const shown = samples.filter((s) => s.overlay);
+  const last = shown.length ? shown[shown.length - 1] : null;
+  const lastIdx = last ? samples.indexOf(last) : -1;
+  const after = lastIdx >= 0 ? (samples.slice(lastIdx + 1).find((s) => !s.overlay) ?? null) : null;
+  const settled = [...shown].reverse().find((s) => s.opacity !== null && s.opacity > 0.99) ?? null;
+  return { shown: shown.length, last, after, settled, samples };
+}
+
+/**
+ * D1 acceptance: on the last frame where the overlay is visible it covers the
+ * real destination frame within 2 px, the destination is already at opacity 1
+ * and settled, and the first frame after the overlay disappears shows the same
+ * rectangle (no jump, no fade-in).
+ */
+function expectExactLanding(flight: FlightResult, label: string) {
+  expect(flight.shown, `${label}: overlay frames`).toBeGreaterThanOrEqual(5);
+  const last = flight.last;
+  const after = flight.after;
+  expect(last && last.target, `${label}: last overlay frame with a target`).toBeTruthy();
+  expect(after && after.target, `${label}: frame after overlay`).toBeTruthy();
+  if (!last || !last.target || !after || !after.target) return;
+  const tol = 2;
+  expect(Math.abs(last.overlay!.x - last.target.x), `${label}: Δx on last overlay frame`).toBeLessThanOrEqual(tol);
+  expect(Math.abs(last.overlay!.y - last.target.y), `${label}: Δy on last overlay frame`).toBeLessThanOrEqual(tol);
+  expect(Math.abs(last.overlay!.w - last.target.w), `${label}: Δw on last overlay frame`).toBeLessThanOrEqual(tol);
+  expect(Math.abs(last.overlay!.h - last.target.h), `${label}: Δh on last overlay frame`).toBeLessThanOrEqual(tol);
+  // No fade-in at hand-off: the real frame is fully opaque while the overlay is still shown.
+  expect(last.opacity, `${label}: target opacity before hand-off`).toBeGreaterThan(0.99);
+  expect(flight.settled, `${label}: target settled before hand-off`).toBeTruthy();
+  // First frame after the overlay is gone: same place, still opaque.
+  expect(Math.abs(last.overlay!.x - after.target.x), `${label}: Δx after overlay`).toBeLessThanOrEqual(tol);
+  expect(Math.abs(last.overlay!.y - after.target.y), `${label}: Δy after overlay`).toBeLessThanOrEqual(tol);
+  expect(Math.abs(last.overlay!.w - after.target.w), `${label}: Δw after overlay`).toBeLessThanOrEqual(tol);
+  expect(Math.abs(last.overlay!.h - after.target.h), `${label}: Δh after overlay`).toBeLessThanOrEqual(tol);
+  expect(after.opacity, `${label}: target opacity after hand-off`).toBeGreaterThan(0.99);
+}
+
 test.describe("Routes, SEO and health", () => {
   test("pages and health endpoint answer 200 with one H1 and no console errors", async ({ page, request }) => {
     const health = await request.get("/api/health");
@@ -183,6 +281,91 @@ test.describe("SPA navigation and shared elements", () => {
   });
 });
 
+test.describe("Shared-element hand-off (D1) and browser history (D2)", () => {
+  for (const vp of [
+    { width: 1440, height: 900, tag: "1440" },
+    { width: 390, height: 844, tag: "390" },
+  ]) {
+    for (const product of ["hydra", "antiphon"] as const) {
+      test(`card -> hero -> card lands exactly with the real frame visible (${vp.tag}px, ${product})`, async ({ page }) => {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto("/", { waitUntil: "networkidle" });
+        await page.waitForTimeout(500);
+        const card = page.locator(`[data-testid="product-card-${product}"]`);
+        await card.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(700);
+
+        const heroSel = `[data-shared-page="${product}"][data-shared-key="${product}"]`;
+        const toHero = await sampleFlight(page, heroSel, () => card.locator(".card-hit").click());
+        expectExactLanding(toHero, `card->hero ${product} @${vp.tag}`);
+        expect(toHero.after?.path).toBe(`/${product}`);
+        expect(toHero.after?.sy ?? 99).toBeLessThanOrEqual(2);
+
+        await page.waitForTimeout(500);
+        const cardSel = `[data-testid="product-card-${product}"] [data-shared-key="${product}"]`;
+        const toCard = await sampleFlight(page, cardSel, () => page.locator(".back-link").click());
+        expectExactLanding(toCard, `hero->card ${product} @${vp.tag}`);
+        expect(toCard.after?.path).toBe("/");
+        expect(toCard.after?.sy ?? 0).toBeGreaterThan(300);
+      });
+
+      test(`browser Back from /${product} restores the scroll position and lands the overlay on the visible card (${vp.tag}px)`, async ({ page }) => {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto("/", { waitUntil: "networkidle" });
+        await page.waitForTimeout(500);
+        const card = page.locator(`[data-testid="product-card-${product}"]`);
+        await card.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(700);
+        const y0 = await page.evaluate(() => Math.round(window.scrollY));
+        expect(y0).toBeGreaterThan(300);
+
+        await card.locator(".card-hit").click();
+        await page.waitForURL(`**/${product}`);
+        await page.waitForTimeout(1500);
+
+        const cardSel = `[data-testid="product-card-${product}"] [data-shared-key="${product}"]`;
+        const back = await sampleFlight(page, cardSel, async () => {
+          await page.goBack();
+        });
+        expectExactLanding(back, `Back -> card ${product} @${vp.tag}`);
+        expect(back.after?.path).toBe("/");
+        expect(Math.abs((back.after?.sy ?? -1) - y0), `scrollY after Back (was ${y0})`).toBeLessThanOrEqual(2);
+        await expect(page.locator('[data-testid="shared-overlay"]')).toHaveCount(0);
+        const cardTop = await page.evaluate((sel) => document.querySelector(sel)!.getBoundingClientRect().top, cardSel);
+        expect(cardTop, "card frame top is inside the viewport").toBeGreaterThanOrEqual(0);
+        expect(cardTop, "card frame top is inside the viewport").toBeLessThan(vp.height);
+      });
+    }
+  }
+
+  test("browser Back after navigating from the header keeps the home scroll position", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => window.scrollTo({ top: 1700, behavior: "instant" }));
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(1700);
+    await page.locator(".desktop-nav").getByRole("link", { name: "HYDRA" }).click();
+    await page.waitForURL(/\/hydra$/);
+    await page.waitForTimeout(1200);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await page.waitForTimeout(1900);
+    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(1700);
+    await expect(page.locator('[data-testid="shared-overlay"]')).toHaveCount(0);
+  });
+
+  test("All work from a directly loaded product page never flies an overlay to an off-screen card", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/hydra", { waitUntil: "networkidle" });
+    await page.waitForTimeout(600);
+    await page.getByRole("link", { name: "All work" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('[data-testid="shared-overlay"]')).toHaveCount(0, { timeout: 2500 });
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Small tools");
+  });
+});
+
 test.describe("Antiphon film", () => {
   test("does not request the film before play; plays after click; returns to poster", async ({ page }) => {
     const filmRequests: string[] = [];
@@ -233,6 +416,119 @@ test.describe("Antiphon film", () => {
     await expect(page.locator('[data-testid="film-error"]')).toBeVisible({ timeout: 12_000 });
     await expect(page.locator('[data-testid="film-error"] a')).toHaveAttribute("href", /user-attachments/);
   });
+
+  for (const vp of [
+    { width: 1440, height: 900, tag: "1440" },
+    { width: 390, height: 844, tag: "390" },
+  ]) {
+    test(`"Back to poster" is on top, easy to hit, reachable by keyboard and closing sends no new film request (${vp.tag}px)`, async ({ page }) => {
+      const filmRequests: string[] = [];
+      page.on("request", (req) => {
+        if (req.url().includes("user-attachments")) filmRequests.push(req.url());
+      });
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/antiphon", { waitUntil: "networkidle" });
+      await page.locator("#film").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      expect(filmRequests).toEqual([]);
+
+      await page.locator('[data-testid="film-play"]').click();
+      const video = page.locator('[data-testid="film-video"]');
+      await expect(video).toBeVisible();
+      await expect
+        .poll(
+          async () =>
+            page.evaluate(() => {
+              const v = document.querySelector('[data-testid="film-video"]') as HTMLVideoElement | null;
+              return v ? v.currentTime : 0;
+            }),
+          { timeout: 45_000, intervals: [400, 800] },
+        )
+        .toBeGreaterThan(0.6);
+
+      // Bring the whole film frame into view so the hit test uses viewport coordinates.
+      await page.evaluate(() => {
+        const f = document.querySelector(".film-frame");
+        if (!f) return;
+        const r = f.getBoundingClientRect();
+        window.scrollBy({ top: r.top - 80, behavior: "instant" });
+      });
+      await page.waitForTimeout(400);
+
+      const hit = await page.evaluate(() => {
+        const c = document.querySelector('[data-testid="film-close"]') as HTMLElement | null;
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        const at = (x: number, y: number) => {
+          const el = document.elementFromPoint(x, y);
+          return el && el.closest('[data-testid="film-close"]') ? "film-close" : el ? String((el as HTMLElement).className || el.tagName) : null;
+        };
+        const chip = document.querySelector(".film-chip-ghost") as HTMLElement | null;
+        return {
+          w: r.width,
+          h: r.height,
+          center: at(r.x + r.width / 2, r.y + r.height / 2),
+          topLeft: at(r.x + 4, r.y + 4),
+          topRight: at(r.x + r.width - 4, r.y + 4),
+          bottom: at(r.x + r.width / 2, r.y + r.height - 2),
+          chipVisibility: chip ? getComputedStyle(chip).visibility : "absent",
+          frame: (() => {
+            const f = document.querySelector(".film-frame")!.getBoundingClientRect();
+            return { right: f.right, top: f.top };
+          })(),
+          button: { right: r.right, top: r.top },
+        };
+      });
+      expect(hit).not.toBeNull();
+      if (!hit) return;
+      const minTarget = vp.tag === "390" ? 44 : 40;
+      expect(hit.w).toBeGreaterThanOrEqual(minTarget);
+      expect(hit.h).toBeGreaterThanOrEqual(minTarget);
+      // The button sits in the top-right corner of the frame...
+      expect(hit.frame.right - hit.button.right).toBeLessThanOrEqual(20);
+      expect(hit.button.top - hit.frame.top).toBeLessThanOrEqual(20);
+      // ...and every sampled point of it is really clickable (not covered by the chip).
+      expect(hit.center).toBe("film-close");
+      expect(hit.topLeft).toBe("film-close");
+      expect(hit.topRight).toBe("film-close");
+      expect(hit.bottom).toBe("film-close");
+      expect(hit.chipVisibility === "hidden" || hit.chipVisibility === "absent").toBe(true);
+
+      // Keyboard modality + focus on the button shows a visible focus ring
+      // (:focus-visible). A key press first mirrors keyboard navigation.
+      await page.keyboard.press("Shift");
+      const focus = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="film-close"]') as HTMLElement;
+        el.focus();
+        const cs = getComputedStyle(el);
+        return {
+          isClose: document.activeElement === el,
+          focusVisible: el.matches(":focus-visible"),
+          outlineStyle: cs.outlineStyle,
+          outlineWidth: cs.outlineWidth,
+        };
+      });
+      expect(focus.isClose).toBe(true);
+      expect(focus.focusVisible, "button matches :focus-visible").toBe(true);
+      expect(focus.outlineStyle).not.toBe("none");
+      expect(parseFloat(focus.outlineWidth)).toBeGreaterThanOrEqual(2);
+
+      // D4: closing the player must not start a new download of the film.
+      const before = filmRequests.length;
+      expect(before).toBeGreaterThan(0);
+      await page.locator('[data-testid="film-close"]').click();
+      await expect(video).toHaveCount(0);
+      await expect(page.locator('[data-testid="film-play"]')).toBeVisible();
+      await expect(page.locator(".film-chip-ghost")).toBeVisible();
+      await page.waitForTimeout(1500);
+      expect(filmRequests.length, "no new film request after closing the player").toBe(before);
+
+      // Replay still works and requests the film again.
+      await page.locator('[data-testid="film-play"]').click();
+      await expect(video).toBeVisible();
+      await expect.poll(() => filmRequests.length, { timeout: 10_000 }).toBeGreaterThan(before);
+    });
+  }
 });
 
 test.describe("Gallery and lightbox", () => {
@@ -505,6 +801,15 @@ test.describe("Content integrity", () => {
     await expect(page.locator("footer")).toContainText("contact@gnzk.dev");
     const bodyText = await page.locator("body").innerText();
     expect(bodyText).not.toMatch(/lorem ipsum|placeholder/i);
+  });
+
+  test("Antiphon copy only claims confirmed features (no unverified variants)", async ({ page }) => {
+    await page.goto("/antiphon", { waitUntil: "networkidle" });
+    const capability = page.locator("#capability");
+    await expect(capability).toContainText("YAML scenarios");
+    await expect(capability).toContainText("reusable libraries");
+    expect(await capability.innerText()).not.toMatch(/\bvariants?\b/i);
+    expect(await page.locator("main").innerText()).not.toMatch(/\bvariants?\b/i);
   });
 
   test("copy e-mail microinteraction confirms", async ({ page, context }) => {
