@@ -1,0 +1,28 @@
+# dependencies
+/node_modules
+
+# next
+/.next
+/out
+
+# production
+/build
+
+# local data and env
+/data
+/tests/.data
+/tests/.data-evidence
+.env
+.env.local
+.env.*.local
+
+# testing
+/playwright-report
+/test-results
+/blob-report
+
+# misc
+.DS_Store
+*.log
+*.tsbuildinfo
+next-env.d.ts

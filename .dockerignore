@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.gitignore
+data
+tests/.data
+playwright-report
+test-results
+blob-report
+*.log
+.env
+.env.local
+.env.*.local
+README.md
