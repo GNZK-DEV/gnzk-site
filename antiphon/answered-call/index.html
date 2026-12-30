@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>A successful command is not an answered call | Antiphon</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Lessons from automating voice calls between two real Android phones: why the caller is a bad witness, and what to check instead."><meta name="author" content="Mateusz Gałązka"><meta property="og:title" content="A successful command is not an answered call"><meta property="og:description" content="Lessons from automating voice calls between two real Android phones: why the caller is a bad witness, and what to check instead."><meta property="og:type" content="article"><meta property="og:url" content="https://gnzk.dev/antiphon/answered-call/"><meta property="og:image" content="https://gnzk.dev/img/antiphon-hero.jpg"><link rel="canonical" href="https://gnzk.dev/antiphon/answered-call/">
+<style>@font-face{font-family:Ins;src:url(../../fonts/i-latin.woff2) format('woff2');font-weight:400 700;font-display:swap}@font-face{font-family:Gel;src:url(../../fonts/gelasio-600.woff2) format('woff2');font-weight:600;font-display:swap}@font-face{font-family:Gei;src:url(../../fonts/geist.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;--bg:#0b0b0b;--ink:#efe8d8;--mut:#a69f90;--ac:#e4d9bf;--on:#14120e;--ln:#efe8d81c;--ln2:#efe8d833;--cd:#121211;--bar:#0b0b0bf2;--f:Ins,system-ui,sans-serif;--h:Gel,Georgia,serif;--hw:600;--ls:-.012em}
+*{box-sizing:border-box;margin:0;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:76px}body{background:var(--bg);color:var(--ink);font:400 17px/1.6 var(--f);-webkit-font-smoothing:antialiased;overflow-x:clip}
+a{color:inherit}a:focus-visible,button:focus-visible{outline:2px solid var(--ac);outline-offset:4px}img,video{display:block;max-width:100%}
+.in{width:min(1240px,100% - 80px);margin:0 auto}h1,h2,h3{font-family:var(--h);font-weight:var(--hw);line-height:1.08;letter-spacing:var(--ls);text-wrap:balance}h2{font-size:clamp(32px,4vw,54px);max-width:18em}h3{font-size:24px;line-height:1.2}.ld{color:var(--mut);font-size:19px;line-height:1.6;max-width:36em;margin-top:18px}
+.bar{position:fixed;inset:0 0 auto 0;z-index:9;transition:background .3s;border-bottom:1px solid transparent}.bar::before{content:"";position:absolute;inset:0 0 -40px;z-index:-1;background:linear-gradient(var(--bar),transparent);pointer-events:none}.bar.s::before{display:none}.bar.s{background:var(--bar);border-color:var(--ln)}.bar .in{height:68px;display:flex;align-items:center;gap:30px;font-size:15px;font-weight:500}.bar a{text-decoration:none;color:var(--ink);opacity:.86}.bar a:hover{opacity:1}.bar a:hover{color:var(--ink)}.bar .lg{display:flex;align-items:center;gap:11px;color:var(--ink);font:var(--hw) 20px var(--h);margin-right:auto}.bar .bk{white-space:nowrap;padding:8px 26px 8px 0;border-right:1px solid var(--ln2)}.bar .lg svg{height:22px;width:auto}
+.b{display:inline-block;border:0;cursor:pointer;background:var(--ac);color:var(--on);font:600 16px/1.3 var(--f);text-decoration:none;padding:14px 24px;border-radius:8px}.b:hover{filter:brightness(1.1)}.b.g{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--ln2)}.bar .b{padding:9px 16px;font-size:15px;color:var(--on)}.bt{display:flex;gap:12px;flex-wrap:wrap;margin-top:32px;align-items:center}
+table{width:100%;border-collapse:collapse;margin-top:48px}th,td{text-align:left;vertical-align:top;padding:18px 24px 18px 0;border-top:1px solid var(--ln)}td{color:var(--mut)}thead th{border:0;font-family:var(--h);font-weight:var(--hw);font-size:23px;padding-bottom:20px}tbody th{font-weight:600}
+pre{background:var(--cd);box-shadow:inset 0 0 0 1px var(--ln);border-radius:10px;padding:22px 24px;font:400 14.5px/1.7 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;color:var(--ink)}code{font:.92em ui-monospace,Menlo,Consolas,monospace}
+footer{border-top:1px solid var(--ln);padding:44px 0;color:var(--mut);font-size:15px}footer .in{display:flex;gap:28px;flex-wrap:wrap}footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer span{margin-left:auto}
+.bar{position:static;border-color:var(--ln)}.bar::before{display:none}
+article{width:min(740px,100% - 44px);margin:0 auto;padding:84px 0 110px}article h1{font-size:clamp(38px,5.6vw,62px)}article h2{font-size:clamp(26px,3vw,34px);margin:60px 0 18px}article p,article ul,article ol{margin-top:18px}article h2+p{margin-top:0}article .ld{margin-top:22px}article .ld+p{margin-top:44px}article ul,article ol{padding-left:22px}article li{margin-top:8px}article a{color:var(--ac);text-underline-offset:3px}article pre,article figure{margin:28px 0}article pre:focus-visible{outline:2px solid var(--ac)}article figure img{width:100%;height:auto;border-radius:10px}figcaption{color:var(--mut);font-size:14.5px;margin-top:12px}article table{margin:26px 0}article th,article td{padding:13px 20px 13px 0}article table th:first-child{white-space:nowrap;width:9.5em}article thead th{font-size:19px;padding-bottom:12px}article .by{color:var(--mut);margin-top:40px}article .bt{margin-top:36px}article .bt .b{color:var(--on)}
+@media(max-width:900px){.in{width:calc(100% - 44px)}article{padding:52px 0 80px}footer span{margin:0}}
+</style></head><body>
+<header class="bar"><div class="in"><a class="lg" href="../"><svg viewBox="0 0 121 85" aria-hidden="true" fill="currentColor"><path d="M38 0L0 13 13 43 4 73 25 82 54 60 42 38 51 21z"/><path d="M121 7L83 16 70 34 79 51 68 66 96 85 118 75 109 47z"/></svg>Antiphon</a><a class="b" href="../#download">Download</a></div></header>
+<main><article><h1>A successful command is not an answered call</h1><p class="ld">Lessons from automating voice calls between two real Android phones</p>
+<p>Dial, answer, hang up. A voice call looks like the easiest thing you could automate on a phone.</p>
+<p>It fooled my test tool, which treated a call as answered because a command had returned success. If you test phones, SIM cards or mobile networks, you can run into the same problem. Here are the mistakes I made with two real Android phones, and the checks that replaced them.</p>
+<h2>One call, two phones</h2>
+<p>A call test has a caller (MO, mobile originated) and a receiver (MT, mobile terminated). In my tool, one short file describes both. This is the starter scenario I ship:</p>
+<pre tabindex="0">id: preview-universal-call
+version: 2
+scenario:
+  name: Universal CALL - provide a test number
+  kind: Call
+  mobiles:
+    - mobile: M1
+      sim: 1
+      rat: { requested: auto, policy: observe }
+    - mobile: M2
+      sim: 1
+      rat: { requested: auto, policy: observe }
+  pairs:
+    - name: Preview MO/MT
+      mo: M1
+      mt: M2
+      numberToDial: REPLACE_WITH_TEST_NUMBER
+  holdSeconds: 15</pre>
+<p><code>M1</code> and <code>M2</code> are logical slots. You assign physical phones to them in the app, so the file contains no serial numbers and isn’t tied to one device.</p>
+<p>The number belongs to the pair, not to a phone, because “M1 calls M2” has a direction. The template has no real number in it. I’d rather have a test that doesn’t start than one that calls a stranger.</p>
+<p>One trap: <code>sim</code> says which SIM the test expects to be ready. It doesn’t choose the SIM for the outgoing call. Android uses the phone’s default calling SIM, so check that setting first.</p>
+<p>When everything works, the call goes like this:</p>
+<figure><img src="../../img/call-flow.png" width="1600" height="640" alt="Timeline of a test call: M1 dials, M2 rings, M2 becomes active, M1 is checked, then both phones are confirmed idle"><figcaption>One test call, step by step. The receiving phone has to be active before the caller’s state counts.</figcaption></figure>
+<h2>The caller is a bad witness</h2>
+<p>The obvious phone to watch is the one that dials. If it says the call is active, the call must be active.</p>
+<p>On the two Android phones I studied, that was wrong. When the receiver rejected the call, or nobody picked up, the caller still showed it as active. A test that trusted the caller would have passed a call nobody answered.</p>
+<p>So the receiver decides. The test waits until that phone is ringing, answers, and waits until it is active. Only then does the caller’s state count.</p>
+<p>Dual SIM had its own surprise. Android reports call state separately for each SIM, and I was reading only the first entry. It belonged to the unused card, so the phone looked idle through an entire outgoing call. Now I read them all.</p>
+<h2>The command worked. Did the call?</h2>
+<p>This is the mistake from the title. The answer command returned success, and my code took that as proof. All it proved was that the phone had accepted a command.</p>
+<p>There are several ways to ask Android to answer a call, so the test has fallbacks. Firing them all in a row is risky, though: a button that answers a ringing call can hang up an active one. So the test reads the receiver’s state before every attempt:</p>
+<table><thead><tr><th>Receiver is</th><th>What the test does</th></tr></thead><tbody><tr><th>Ringing</th><td>Tries to answer, then watches for a change</td></tr><tr><th>Active</th><td>Stops trying. The call is answered</td></tr><tr><th>Idle</th><td>Stops trying. The call is gone, and the test fails</td></tr><tr><th>Unknown</th><td>Presses nothing</td></tr></tbody></table>
+<p>The call counts as answered only when the receiver is seen active.</p>
+<h2>Hanging up is part of the test</h2>
+<p>Android has no lasting “ended” state to check. After a call, the phone simply goes back to idle. So the test is over when both phones have been seen idle, not when the hang-up command returns.</p>
+<p>This matters most after a failure. Leave a call open, and the next test starts on a busy phone and can fail for a reason that has nothing to do with it.</p>
+<p>That’s why cleanup also runs after errors, with its own time limit. Pressing Stop cancels the test. It doesn’t cancel the hang-up.</p>
+<h2>One bad call shouldn’t ruin the night</h2>
+<p>These tests can run in a queue overnight, with nobody watching. At first, one failed call stopped everything after it. Another bug was quieter and worse: the app decided that a run had passed by counting finished tests. A test can finish and still fail.</p>
+<p>Now the tool asks two separate questions:</p>
+<ol><li><strong>Did the call work?</strong> If not, the test is marked as failed, and so is the whole queue.</li><li><strong>Are both phones confirmed idle?</strong> If yes, the next test can start. If not, the queue stops.</li></ol>
+<p>A long run can now survive a bad call without hiding it.</p>
+<h2>What this doesn’t prove</h2>
+<p>A pass means the call was set up, answered, held and ended on both phones. It says nothing about audio: the line could be silent and the test would still pass. Modem signal values for calls aren’t available either, and the results say so instead of showing zero.</p>
+<p>The caller and dual SIM findings come from two phones. Yours may behave differently, so watch what they report before you copy my rules.</p>
+<h2>The checklist</h2>
+<ul><li>Let the receiver decide whether the call was answered.</li><li>Trust the state you observe, not the result of a command.</li><li>Read the state before every attempt to answer.</li><li>Finish only when both phones are idle, especially after a failure.</li><li>Report “the call failed” and “the phones are safe to reuse” separately.</li></ul>
+<p>You can apply this list with any tool. Mine is called Antiphon, and there’s a <a href="https://gnzk.dev/antiphon/">free public preview</a>. It’s closed-source freeware for personal or internal testing. Two-phone calls need the Windows version, two Android phones with SIMs, and a number you’re allowed to call.</p>
+<p>Has a phone ever lied to you about a call in a way I haven’t listed? I’d like to hear about it.</p>
+<p class="by">Mateusz Gałązka, GNZK</p>
+</article></main>
+<footer><div class="in"><a href="../">← Antiphon</a><a href="mailto:contact@gnzk.dev">contact@gnzk.dev</a><span>© 2026 Mateusz Gałązka · GNZK</span></div></footer>
+<script data-goatcounter="https://gnzk.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script></body></html>
